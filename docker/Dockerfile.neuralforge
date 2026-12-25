@@ -1,0 +1,107 @@
+# NeuralForge Docker Build
+# Production-ready multi-stage build
+# No external dependencies - completely standalone
+
+# ============================================
+# Stage 1: Dependencies (Intermediate)
+# ============================================
+FROM node:18-alpine as dependencies
+
+WORKDIR /build
+
+# Copy package files
+COPY server/package*.json ./
+COPY frontend/package*.json ./frontend/
+
+# Install production dependencies
+RUN npm ci --only=production && \
+    cd frontend && npm ci --only=production && cd ..
+
+# ============================================
+# Stage 2: Build (Intermediate)
+# ============================================
+FROM node:18-alpine as builder
+
+WORKDIR /build
+
+# Install build dependencies
+RUN apk add --no-cache python3 make g++
+
+# Copy source code
+COPY . .
+
+# Copy pre-installed dependencies
+COPY --from=dependencies /build/node_modules ./node_modules
+COPY --from=dependencies /build/frontend/node_modules ./frontend/node_modules
+
+# Build frontend
+WORKDIR /build/frontend
+RUN npm run build
+
+# Return to root
+WORKDIR /build
+
+# ============================================
+# Stage 3: Production Runtime
+# ============================================
+FROM node:18-alpine
+
+LABEL maintainer="NeuralForge <prdns.chintada27@gmail.com>"
+LABEL description="NeuralForge - Enterprise AI Knowledge Platform"
+LABEL version="1.0.0"
+
+# Install runtime dependencies only
+RUN apk add --no-cache \
+    curl \
+    ca-certificates \
+    tini
+
+# Create app user for security
+RUN addgroup -g 1000 neuralforge && \
+    adduser -D -u 1000 -G neuralforge neuralforge
+
+WORKDIR /app
+
+# Copy production dependencies
+COPY --from=dependencies --chown=neuralforge:neuralforge /build/node_modules ./node_modules
+COPY --from=dependencies --chown=neuralforge:neuralforge /build/frontend/node_modules ./frontend/node_modules
+
+# Copy application source
+COPY --chown=neuralforge:neuralforge server ./server
+COPY --chown=neuralforge:neuralforge frontend/dist ./frontend/dist
+COPY --chown=neuralforge:neuralforge collector ./collector
+
+# Create storage directory
+RUN mkdir -p /app/server/storage && \
+    chown -R neuralforge:neuralforge /app/server/storage && \
+    chmod -R 750 /app/server/storage
+
+# Switch to non-root user
+USER neuralforge
+
+# Set environment
+ENV NODE_ENV=production
+ENV NODE_OPTIONS="--max-old-space-size=1024"
+
+# Expose port
+EXPOSE 3001
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+  CMD curl -f http://localhost:3001/api/health || exit 1
+
+# Use tini to handle signals properly
+ENTRYPOINT ["/sbin/tini", "--"]
+
+# Start application
+CMD ["node", "server/index.js"]
+
+# ============================================
+# Build metadata
+# ============================================
+ARG BUILD_DATE
+ARG VCS_REF
+LABEL org.opencontainers.image.created=$BUILD_DATE
+LABEL org.opencontainers.image.revision=$VCS_REF
+LABEL org.opencontainers.image.vendor="NeuralForge"
+LABEL org.opencontainers.image.url="https://github.com/pradnish18/NeuralForge"
