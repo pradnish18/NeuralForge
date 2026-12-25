@@ -6,11 +6,11 @@ on:
       - master
       - main
     paths:
-      - 'server/**'
-      - 'frontend/**'
-      - 'collector/**'
-      - 'docker/**'
-      - '.github/workflows/build-docker-neuralforge.yaml'
+      - "server/**"
+      - "frontend/**"
+      - "collector/**"
+      - "docker/**"
+      - ".github/workflows/build-docker-neuralforge.yaml"
   pull_request:
     branches:
       - master
@@ -59,7 +59,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./docker/Dockerfile
+          file: ./docker/Dockerfile.neuralforge
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -75,6 +75,6 @@ jobs:
       - name: Test Docker image (PR only)
         if: github.event_name == 'pull_request'
         run: |
-          docker build -t neuralforge:test -f docker/Dockerfile .
+          docker build -t neuralforge:test -f docker/Dockerfile.neuralforge .
           docker run --rm neuralforge:test npm --version
           docker run --rm neuralforge:test node --version
